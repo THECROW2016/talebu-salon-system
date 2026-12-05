@@ -1,21 +1,50 @@
 # Talehu Beauty Parlour – Salon Management System (single salon, KES)
-FastAPI + PostgreSQL + React (Vite, Tailwind). One Railway service serves both API (`/api`, docs at `/docs`) and the built UI.
+
+A full-stack salon operations app: React/Vite frontend, FastAPI backend, and PostgreSQL database. The admin app includes bookings, clients, POS, staff, services, stock, expenses, reporting, users and roles. The customer-facing booking page is available at `/book` and creates appointments in the same database used by the staff calendar.
 
 ## Run locally
-    cd backend && python -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
-    cp .env.example .env            # set DATABASE_URL (Postgres), SECRET_KEY, ADMIN_PASSWORD
-    alembic upgrade head && python seed.py && uvicorn app.main:app --reload
-    cd ../frontend && npm install && npm run dev      # http://localhost:5173 (proxies /api to :8000)
-Sign in with ADMIN_EMAIL / ADMIN_PASSWORD, then create staff users under Users.
 
-## Deploy on Railway
-1. Push this repo to GitHub; in Railway create a project from the repo (the root `Dockerfile` is used) and add a PostgreSQL service.
-2. Variables: `DATABASE_URL` (reference the Postgres service), `SECRET_KEY` (`openssl rand -hex 32`), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `CORS_ORIGINS` (your Railway URL).
-3. Deploy. On start it runs migrations, seeds roles/admin, and starts the server. Change the admin password after first login.
+1. Start PostgreSQL and create a database named `salon`.
+2. In `backend`, create a virtual environment, install dependencies, and configure the environment:
 
-## Notes
-- Money is `Numeric(12,2)`; reports use Africa/Nairobi day boundaries.
-- Login is limited to 5 failures per IP+email per 15 minutes (in-memory; use Redis if you run several instances).
-- Stock purchases reduce profit through cost of goods when sold, so do not also log them as expenses.
-- `backend/smoke_test.py` runs an end-to-end API check on SQLite.
-- Branding: `frontend/public/logo.png`.
+   ```sh
+   cd backend
+   python -m venv .venv
+   . .venv/bin/activate
+   pip install -r requirements.txt
+   cp .env.example .env
+   # Set DATABASE_URL, SECRET_KEY, ADMIN_EMAIL and ADMIN_PASSWORD in .env
+   alembic upgrade head
+   python seed.py
+   uvicorn app.main:app --reload
+   ```
+
+3. In a separate terminal, run the web app:
+
+   ```sh
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+   Open `http://localhost:5173` for the staff sign-in and `http://localhost:5173/book` for customer bookings. The Vite dev server proxies API requests to FastAPI on port 8000. API documentation is at `http://localhost:8000/docs`.
+
+## Database
+
+SQLAlchemy models and the initial Alembic migration define the salon data schema. PostgreSQL is used in deployment; SQLite can be used for local smoke tests. Apply schema changes with `alembic upgrade head`.
+
+## Deploy
+
+This app includes a Python API and a database, so GitHub Pages alone cannot host the full system. Deploy the repository as a Docker/Railway service with a PostgreSQL service, or use another host that supports Python containers and PostgreSQL.
+
+1. Create a Railway project from this repository and add PostgreSQL.
+2. Set `DATABASE_URL` to the PostgreSQL service reference, `SECRET_KEY` to a generated secret (`openssl rand -hex 32`), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `CORS_ORIGINS` to the deployed URL.
+3. Deploy. The root Dockerfile builds the frontend, applies migrations and starts FastAPI, which serves both the API and built UI.
+4. Change the initial admin password after first sign-in.
+
+## Public booking API
+
+- `GET /api/public/catalog` returns active services and staff for the booking page.
+- `POST /api/public/bookings` validates the requested services, active stylist, future date, and schedule conflicts before saving the client and appointment.
+
+Money is represented in KES. Reports use Africa/Nairobi day boundaries.
