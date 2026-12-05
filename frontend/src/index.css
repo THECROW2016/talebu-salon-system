@@ -1,0 +1,7 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+body { @apply bg-slate-100 text-navy dark:bg-ink dark:text-slate-100; }
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media print { .no-print { display: none !important; } body { background: #fff; color: #000; } }
+@keyframes ring-spin { to { transform: rotate(360deg); } }
+.ring-spin { animation: ring-spin 8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ring-spin { animation: none; } }
