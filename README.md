@@ -48,3 +48,6 @@ This app includes a Python API and a database, so GitHub Pages alone cannot host
 - `POST /api/public/bookings` validates the requested services, active stylist, future date, and schedule conflicts before saving the client and appointment.
 
 Money is represented in KES. Reports use Africa/Nairobi day boundaries.
+
+## Interactive demo
+`preview/index.html` is a single-file clickable demo (sample data, resets on refresh; demo logins admin/admin123, manager/manager123, reception/reception123, stylist/stylist123). Open it in a browser. It is not the production app and its logins are not secure.
