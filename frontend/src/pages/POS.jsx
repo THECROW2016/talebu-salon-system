@@ -38,7 +38,7 @@ export default function POS() {
         <div className="grid grid-cols-2 gap-2"><Input placeholder="Find client" aria-label="Find client" value={q} onChange={e => setQ(e.target.value)} />
           <select aria-label="Client" className={inp} value={client} onChange={e => setClient(e.target.value)}><option value="">Walk-in</option>{cl.map(c => <option key={c.id} value={c.id}>{c.full_name}</option>)}</select></div>
         {bal !== null && <p className="text-sm">Wallet balance: <b>{kes(bal)}</b></p>}
-        {cart.map(i => <div key={i.key} className="flex gap-2 items-center text-sm"><span className="flex-1">{i.name}</span>
+        {cart.map(i => <div key={i.key} className="flex flex-wrap gap-2 items-center text-sm"><span className="flex-1">{i.name}</span>
           {i.type === "service" && <select aria-label="Stylist" className={inp + " !w-32"} value={i.staff_id} onChange={e => upd(i.key, { staff_id: e.target.value })}><option value="">Stylist</option>{staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select>}
           <Input aria-label="Quantity" className="!w-16" type="number" min="1" value={i.qty} onChange={e => upd(i.key, { qty: Math.max(1, +e.target.value || 1) })} /><span className="w-24 text-right">{kes(i.price * i.qty)}</span>
           <button aria-label="Remove" onClick={() => setCart(cart.filter(x => x.key !== i.key))}>✕</button></div>)}

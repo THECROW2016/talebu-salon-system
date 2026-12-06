@@ -5,3 +5,7 @@ body { @apply bg-slate-100 text-navy dark:bg-ink dark:text-slate-100; }
 @keyframes ring-spin { to { transform: rotate(360deg); } }
 .ring-spin { animation: ring-spin 8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ring-spin { animation: none; } }
+html { -webkit-tap-highlight-color: transparent; }
+button { transition: transform .08s, opacity .15s; }
+button:active:not(:disabled) { transform: scale(.97); }
+@media (max-width: 640px) { input, select, textarea { font-size: 16px; } button { min-height: 40px; } }
