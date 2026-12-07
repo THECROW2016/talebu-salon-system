@@ -9,3 +9,5 @@ html { -webkit-tap-highlight-color: transparent; }
 button { transition: transform .08s, opacity .15s; }
 button:active:not(:disabled) { transform: scale(.97); }
 @media (max-width: 640px) { input, select, textarea { font-size: 16px; } button { min-height: 40px; } }
+:root { --veil: rgba(246,248,255,.42); }
+@media (prefers-color-scheme: dark) { :root { --veil: rgba(6,11,46,.62); } }
