@@ -30,7 +30,7 @@ function Layout() {
     <nav aria-label="Main" className={`no-print bg-navy text-neutral-100 w-64 md:w-56 p-3 pt-[calc(0.75rem+env(safe-area-inset-top))] flex flex-col gap-1 overflow-y-auto fixed md:sticky top-0 bottom-0 md:h-screen md:shrink-0 z-50 transition-transform duration-200 ${open ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}>
       <div className="flex justify-end md:hidden"><button aria-label="Close menu" onClick={() => setOpen(false)} className="p-2 rounded-lg active:bg-white/10"><X size={20} /></button></div>
       <div className="bg-white rounded-xl p-2 mb-3"><Logo /></div>
-      {NAV.filter(n => can(n[2])).map(([to, label, , Icon]) => <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => `flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm whitespace-nowrap ${isActive ? "bg-white/15" : "hover:bg-white/10"}`}><Icon size={16} />{label}</NavLink>)}
+      {NAV.filter(n => can(n[2])).map(([to, label, , Icon]) => <NavLink key={to} to={to} end={to === "/"} onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm whitespace-nowrap ${isActive ? "bg-white/15" : "hover:bg-white/10"}`}><Icon size={16} />{label}</NavLink>)}
       <button onClick={logout} className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm mt-auto hover:bg-white/10"><LogOut size={16} />Sign out ({user.name})</button></nav>
     <main className="flex-1 min-w-0 w-full p-4 md:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-w-6xl"><Outlet /></main></div>;
 }

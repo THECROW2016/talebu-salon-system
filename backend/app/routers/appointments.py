@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Appointment, Service, Client, Staff
 from ..deps import require, audit
+from ..availability import check_availability
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
 
@@ -21,7 +22,7 @@ class Reschedule(BaseModel):
 
 def _check_conflict(db, staff_id, start, end, exclude_id=None):
     stmt = select(Appointment).where(Appointment.staff_id == staff_id,
-        Appointment.status == "booked", Appointment.start_at < end, Appointment.end_at > start)
+        Appointment.status.in_(("booked", "completed")), Appointment.start_at < end, Appointment.end_at > start)
     if exclude_id: stmt = stmt.where(Appointment.id != exclude_id)
     if db.scalar(stmt.with_for_update()):
         raise HTTPException(409, "Staff member already booked in that time slot")
@@ -33,6 +34,7 @@ def create(d: ApptIn, db: Session = Depends(get_db), u=Depends(require("appointm
     svcs = db.scalars(select(Service).where(Service.id.in_(d.service_ids), Service.is_active)).all()
     if len(svcs) != len(set(d.service_ids)): raise HTTPException(400, "Invalid service selected")
     end = d.start_at + timedelta(minutes=sum(s.duration_min for s in svcs))
+    check_availability(db.get(Staff, d.staff_id), d.start_at, end, svcs)
     _check_conflict(db, d.staff_id, d.start_at, end)
     a = Appointment(client_id=d.client_id, staff_id=d.staff_id, start_at=d.start_at, end_at=end, services=svcs)
     db.add(a); db.flush(); audit(db, u, "create", "appointment", a.id); db.commit()
@@ -54,6 +56,9 @@ def reschedule(aid: int, d: Reschedule, db: Session = Depends(get_db), u=Depends
     a = db.get(Appointment, aid)
     if not a or a.status != "booked": raise HTTPException(404, "Open appointment not found")
     dur = a.end_at - a.start_at; staff = d.staff_id or a.staff_id
+    st = db.get(Staff, staff)
+    if not st: raise HTTPException(404, "Staff not found")
+    check_availability(st, d.start_at, d.start_at + dur, a.services)
     _check_conflict(db, staff, d.start_at, d.start_at + dur, exclude_id=aid)
     a.start_at, a.end_at, a.staff_id = d.start_at, d.start_at + dur, staff
     audit(db, u, "reschedule", "appointment", aid); db.commit()

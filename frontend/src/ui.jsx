@@ -1,4 +1,4 @@
-export const Card = ({ children, className = "" }) => <div className={`bg-white dark:bg-navy border border-neutral-200 dark:border-blue-950 rounded-xl p-4 ${className}`}>{children}</div>;
+export const Card = ({ children, className = "" }) => <div className={`min-w-0 bg-white dark:bg-navy border border-neutral-200 dark:border-blue-950 rounded-xl p-4 ${className}`}>{children}</div>;
 export const Btn = ({ variant, className = "", ...p }) => <button {...p} className={`px-3 py-2 rounded-lg text-sm font-medium disabled:opacity-50 ${variant === "ghost" ? "border border-neutral-300 dark:border-neutral-700" : "bg-brand text-navy"} ${className}`} />;
 export const Msg = ({ m }) => m ? <p role="status" className={`text-sm ${m.ok ? "text-green-600" : "text-red-600"}`}>{m.text}</p> : null;
 export const inp = "w-full rounded-lg border border-neutral-300 dark:border-neutral-700 bg-transparent px-3 py-2 text-sm";

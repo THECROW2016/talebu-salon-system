@@ -51,3 +51,10 @@ Money is represented in KES. Reports use Africa/Nairobi day boundaries.
 
 ## Interactive demo
 `preview/index.html` is a single-file clickable demo (sample data, resets on refresh; demo logins admin/admin123, manager/manager123, reception/reception123, stylist/stylist123). Open it in a browser. It is not the production app and its logins are not secure.
+
+## What changed in this release
+- **Appointments** planner (day view per stylist, status colours, details panel, booking dialog) and **Staff** management (profiles, weekly schedule, services offered, attendance, commission) in the real app.
+- **Reports** (KPIs vs previous period, P&L, payment methods, top services, staff commission, CSV export) and **Expenses** (categories, monthly budgets, edit/delete, CSV export).
+- **Booking rules** (staff-side and public portal): opening hours 08:00-20:00, the stylist's working days and shift, services they offer, no overlap with booked or completed appointments. Staff with upcoming bookings cannot be deactivated.
+- All timestamps are stored as UTC (`UTCDateTime`), so SQLite and PostgreSQL behave the same. Run `alembic upgrade head` to add the new staff/expense columns.
+- Tests: `backend/smoke_test.py` (API) and `tests/e2e` (real browser, 62 checks).

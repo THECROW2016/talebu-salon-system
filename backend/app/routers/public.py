@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Appointment, Client, Service, Staff, now
+from ..availability import check_availability
 
 router = APIRouter(prefix="/public", tags=["public booking"])
 
@@ -68,6 +69,7 @@ def create_booking(d: BookingIn, request: Request, db: Session = Depends(get_db)
         raise HTTPException(400, "One or more selected services are unavailable")
 
     end = start + timedelta(minutes=sum(s.duration_min for s in services))
+    check_availability(staff, start, end, services)
     conflict = db.scalar(
         select(Appointment.id).where(
             Appointment.staff_id == staff.id,

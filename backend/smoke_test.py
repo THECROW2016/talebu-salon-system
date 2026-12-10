@@ -37,4 +37,56 @@ assert c.post("/api/pos/sales",json={},headers={"Authorization":"Bearer "+tt}).s
 codes=[c.post("/api/auth/login",json={"email":"x@example.com","password":"bad"}).status_code for _ in range(7)]; print(codes)
 assert codes[-1]==429
 print(c.get("/clients/1").headers["content-type"][:9], c.get("/api/nope").status_code, c.get("/assets/x.js").status_code)
+
+# ---- schedule / availability rules, expenses CRUD, new report endpoints
+from datetime import datetime, timedelta, timezone
+EAT=timezone(timedelta(hours=3)); today=datetime.now(EAT).replace(hour=0,minute=0,second=0,microsecond=0)
+def nxt(wd,hh=10): # next date (>= 2 days ahead) falling on weekday wd (Mon=0..Sun=6)
+    d=today+timedelta(days=2)
+    while d.weekday()!=wd: d+=timedelta(days=1)
+    return d.replace(hour=hh).isoformat()
+sv2=ok(c.post("/api/services",json={"name":"Manicure","price":"1200","duration_min":45},headers=H))["id"]
+bad=c.post("/api/staff",json={"full_name":"Bad Shift","shift_start":"18:00","shift_end":"09:00"},headers=H); assert bad.status_code==422,bad.text
+assert c.post("/api/staff",json={"full_name":"faith"},headers=H).status_code==409   # duplicate (case-insensitive)
+nj=ok(c.post("/api/staff",json={"full_name":"Njeri","title":"Nail technician","work_days":[2,3,4,5,6],"shift_start":"10:00","shift_end":"19:00","skills":[sv2],"commission_rate":"12","email":"njeri@example.com"},headers=H))
+assert nj["title"]=="Nail technician" and nj["work_days"]==[2,3,4,5,6] and nj["skills"]==[sv2]
+book=lambda stf,svc,when:c.post("/api/appointments",json={"client_id":cl,"staff_id":stf,"service_ids":svc,"start_at":when},headers=H)
+r=book(nj["id"],[sv2],nxt(0)); assert r.status_code==400 and "does not work on Mondays" in r.text,r.text     # Monday is a day off
+r=book(nj["id"],[sv2],nxt(2,9)); assert r.status_code==400 and "works 10:00 - 19:00" in r.text,r.text        # before shift start
+r=book(nj["id"],[sv2],nxt(2,19)); assert r.status_code==400,r.text                                           # runs past close
+r=book(nj["id"],[sv],nxt(2,11)); assert r.status_code==400 and "does not offer Braids" in r.text,r.text     # skill missing
+r=book(st,[sv],nxt(2,21)); assert r.status_code==400 and "opening hours" in r.text,r.text                   # outside opening hours
+good=ok(book(nj["id"],[sv2],nxt(2,11))); print("rules ok; booked",good["id"])
+# reschedule is checked too
+assert c.post(f"/api/appointments/{good['id']}/reschedule",json={"start_at":nxt(0,11)},headers=H).status_code==400
+# public booking uses the same rules
+pub=lambda when:c.post("/api/public/bookings",json={"full_name":"Walk In","phone":"0788123456","staff_id":nj["id"],"service_ids":[sv2],"start_at":when})
+assert pub(nxt(0,11)).status_code==400 and pub(nxt(3,11)).status_code==201
+# cannot deactivate with upcoming bookings; can after cancelling
+body={"full_name":"Njeri","commission_rate":"12","is_active":False,"work_days":[2,3,4,5,6],"shift_start":"10:00","shift_end":"19:00","skills":[sv2]}
+r=c.put(f"/api/staff/{nj['id']}",json=body,headers=H); assert r.status_code==409 and "upcoming" in r.text,r.text
+for a in ok(c.get("/api/appointments",headers=H)):
+    if a["staff_id"]==nj["id"] and a["status"]=="booked" and a["start_at"]>datetime.now(timezone.utc).isoformat(): c.post(f"/api/appointments/{a['id']}/status/cancelled",headers=H)
+ok(c.put(f"/api/staff/{nj['id']}",json=body,headers=H)); assert c.post(f"/api/staff/{nj['id']}/clock-in",headers=H).status_code==400
+# expenses
+meta=ok(c.get("/api/expenses/meta",headers=H)); assert "Rent" in meta["categories"] and meta["budgets"]["Rent"]==40000
+assert c.post("/api/expenses",json={"category":"Stock","amount":"100"},headers=H).status_code==422                 # not a category
+assert c.post("/api/expenses",json={"category":"Rent","amount":"100","incurred_on":(datetime.now(EAT)+timedelta(days=3)).isoformat()},headers=H).status_code==422
+ex=ok(c.post("/api/expenses",json={"category":"Marketing","amount":"9500","description":"Billboard","method":"M-Pesa"},headers=H))
+assert ex["method"]=="M-Pesa"
+e2=ok(c.put(f"/api/expenses/{ex['id']}",json={"category":"Marketing","amount":"4000","description":"Billboard","method":"Card"},headers=H)); assert e2["amount"]==4000 and e2["method"]=="Card"
+lst=ok(c.get("/api/expenses?period=monthly",headers=H)); assert any(x["id"]==ex["id"] for x in lst)
+assert ok(c.put("/api/expenses/budgets",json={"Marketing":15000},headers=H))["Marketing"]==15000 and ok(c.get("/api/expenses/meta",headers=H))["budgets"]["Marketing"]==15000
+assert c.put("/api/expenses/budgets",json={"Nope":1},headers=H).status_code==400
+ok(c.delete(f"/api/expenses/{ex['id']}",headers=H)); assert c.delete(f"/api/expenses/{ex['id']}",headers=H).status_code==404
+# reports
+sm=ok(c.get("/api/reports/summary?period=monthly",headers=H)); assert sm["sales_count"]>=1
+ser=ok(c.get(f"/api/reports/series?start={today.date()-timedelta(days=6)}&end={today.date()}",headers=H)); assert len(ser)==7 and sum(x["revenue"] for x in ser)>0
+assert c.get("/api/reports/series?start=2026-01-01&end=2026-12-31",headers=H).status_code==400
+sv_r=ok(c.get("/api/reports/services?period=monthly",headers=H)); assert sv_r and sv_r[0]["name"]=="Braids" and sv_r[0]["count"]>=1
+at=ok(c.get("/api/staff/reports/attendance-today",headers=H)); assert any(x["staff_id"]==st for x in at)
+naive=ok(c.post("/api/expenses",json={"category":"Other","amount":"50","incurred_on":(datetime.now(EAT)-timedelta(hours=1)).replace(tzinfo=None).isoformat()},headers=H)); c.delete(f"/api/expenses/{naive['id']}",headers=H)  # naive timestamp accepted as Nairobi time
+done_=ok(book(st,[sv],nxt(4,13))); c.post(f"/api/appointments/{done_['id']}/status/completed",headers=H)
+assert book(st,[sv],nxt(4,14)).status_code==409          # a completed appointment still occupies its slot
+print("NEW BACKEND CHECKS OK")
 print("ALL OK")

@@ -3,9 +3,20 @@ from decimal import Decimal
 from sqlalchemy import (ForeignKey, String, Numeric, DateTime, Integer, Boolean, Text,
                         JSON, Table, Column, CheckConstraint, event)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.types import TypeDecorator
 from .db import Base
 
 def now(): return datetime.now(timezone.utc)
+
+class UTCDateTime(TypeDecorator):
+    """Timezone-aware timestamps stored as UTC everywhere (PostgreSQL timestamptz; SQLite drops tz info, so normalise)."""
+    impl = DateTime(timezone=True)
+    cache_ok = True
+    def process_bind_param(self, value, dialect):
+        if value is None: return None
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    def process_result_value(self, value, dialect):
+        return value if value is None or value.tzinfo else value.replace(tzinfo=timezone.utc)
 Money = Numeric(12, 2)
 PK = dict(primary_key=True)
 
@@ -32,7 +43,7 @@ class Client(Base):
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     email: Mapped[str | None] = mapped_column(String(255))
     notes: Mapped[str | None] = mapped_column(Text)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
     wallet: Mapped["Wallet"] = relationship(back_populates="client", uselist=False)
 
 class Wallet(Base):
@@ -53,7 +64,7 @@ class WalletTxn(Base):  # immutable ledger
     reference: Mapped[str | None] = mapped_column(String(60))
     note: Mapped[str | None] = mapped_column(String(255))
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 @event.listens_for(WalletTxn, "before_update")
 @event.listens_for(WalletTxn, "before_delete")
@@ -68,13 +79,19 @@ class Staff(Base):
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     commission_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)  # percent
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    title: Mapped[str | None] = mapped_column(String(60), default="Stylist")
+    email: Mapped[str | None] = mapped_column(String(255))
+    work_days: Mapped[list | None] = mapped_column(JSON, default=lambda: [1, 2, 3, 4, 5, 6])  # 0=Sun..6=Sat
+    shift_start: Mapped[str | None] = mapped_column(String(5), default="08:00")
+    shift_end: Mapped[str | None] = mapped_column(String(5), default="18:00")
+    skills: Mapped[list | None] = mapped_column(JSON, default=list)  # service ids; empty = offers every service
 
 class Attendance(Base):
     __tablename__ = "attendance"
     id: Mapped[int] = mapped_column(**PK)
     staff_id: Mapped[int] = mapped_column(ForeignKey("staff.id"), index=True)
-    clock_in: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
-    clock_out: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    clock_in: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+    clock_out: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 class Service(Base):
     __tablename__ = "services"
@@ -93,8 +110,8 @@ class Appointment(Base):
     id: Mapped[int] = mapped_column(**PK)
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
     staff_id: Mapped[int] = mapped_column(ForeignKey("staff.id"), index=True)
-    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    start_at: Mapped[datetime] = mapped_column(UTCDateTime(), index=True)
+    end_at: Mapped[datetime] = mapped_column(UTCDateTime())
     status: Mapped[str] = mapped_column(String(15), default="booked")  # booked|completed|cancelled|no_show
     services: Mapped[list[Service]] = relationship(secondary=appt_services)
 
@@ -123,7 +140,7 @@ class StockMovement(Base):
     reason: Mapped[str] = mapped_column(String(20))  # purchase|sale|adjustment
     reference: Mapped[str | None] = mapped_column(String(60))
     supplier_id: Mapped[int | None] = mapped_column(ForeignKey("suppliers.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 class Sale(Base):
     __tablename__ = "sales"
@@ -134,7 +151,7 @@ class Sale(Base):
     subtotal: Mapped[Decimal] = mapped_column(Money)
     discount: Mapped[Decimal] = mapped_column(Money, default=0)
     total: Mapped[Decimal] = mapped_column(Money)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now, index=True)
     items: Mapped[list["SaleItem"]] = relationship(cascade="all")
     payments: Mapped[list["Payment"]] = relationship(cascade="all")
 
@@ -163,7 +180,7 @@ class Commission(Base):
     staff_id: Mapped[int] = mapped_column(ForeignKey("staff.id"), index=True)
     sale_id: Mapped[int] = mapped_column(ForeignKey("sales.id"))
     amount: Mapped[Decimal] = mapped_column(Money)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 class Expense(Base):
     __tablename__ = "expenses"
@@ -171,7 +188,8 @@ class Expense(Base):
     category: Mapped[str] = mapped_column(String(60))
     amount: Mapped[Decimal] = mapped_column(Money)
     description: Mapped[str | None] = mapped_column(String(255))
-    incurred_on: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    method: Mapped[str | None] = mapped_column(String(10), default="Cash")
+    incurred_on: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
@@ -181,7 +199,7 @@ class AuditLog(Base):
     entity: Mapped[str] = mapped_column(String(40))
     entity_id: Mapped[str | None] = mapped_column(String(40))
     detail: Mapped[dict | None] = mapped_column(JSON)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now, index=True)
 
 class SalonSetting(Base):
     __tablename__ = "salon_settings"

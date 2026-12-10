@@ -6,5 +6,5 @@ api.interceptors.response.use(r => r, e => {
   return Promise.reject(e);
 });
 export const err = e => { const d = e.response?.data?.detail; return Array.isArray(d) ? d.map(x => x.msg).join("; ") : d || e.message; };
-export const kes = n => "KES " + Number(n || 0).toLocaleString("en-KE", { maximumFractionDigits: 2 });
+export const kes = n => { const v = Number(n || 0); return (v < 0 ? "-" : "") + "KES " + Math.abs(v).toLocaleString("en-KE", { maximumFractionDigits: 2 }); };
 export const dt = s => s ? new Date(s).toLocaleString("en-KE", { timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short" }) : "";
