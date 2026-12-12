@@ -15,7 +15,7 @@ function Booking({ staff, svc, init, onClose, onDone }) {
   const go = async e => { e.preventDefault(); try { await api.post("/appointments", { client_id: +f.client_id, staff_id: +f.staff_id, service_ids: f.service_ids, start_at: isoAt(f.date, f.time) }); onDone(f.date); } catch (x) { setM({ text: err(x) }); } };
   return <Modal title="New appointment" onClose={onClose}><form onSubmit={go} className="space-y-3">
     <div className="grid sm:grid-cols-2 gap-3">
-      <label className="text-sm">Find client<Input placeholder="Name or phone" value={q} onChange={e => setQ(e.target.value)} /></label>
+      <label className="text-sm">Find client<Input placeholder="Name, phone or last 4 digits" value={q} onChange={e => setQ(e.target.value)} /></label>
       <label className="text-sm">Client<select required className={inp} value={f.client_id} onChange={e => setF({ ...f, client_id: e.target.value })}><option value="">Select…</option>{clients.map(c => <option key={c.id} value={c.id}>{c.full_name} · {c.phone}</option>)}</select></label>
       <label className="text-sm">Stylist<select required className={inp} value={f.staff_id} onChange={e => setF({ ...f, staff_id: e.target.value })}><option value="">Select…</option>{staff.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
       <label className="text-sm">Date<Input type="date" required value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></label>

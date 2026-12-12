@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import User
-from ..security import verify_password, create_token
+from ..security import verify_password, create_token, DUMMY_HASH
 from ..deps import current_user, audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -29,11 +29,13 @@ class Login(BaseModel):
 def login(d: Login, request: Request, db: Session = Depends(get_db)):
     k = _key(request, d.email); _check(k)
     u = db.scalar(select(User).where(User.email == d.email.lower()))
-    if not u or not u.is_active or not verify_password(d.password, u.password_hash):
+    good, upgraded = verify_password(d.password, u.password_hash if u else DUMMY_HASH)
+    if not u or not u.is_active or not good:
         _FAILS[k].append(time.time())
         audit(db, None, "login_failed", "user", detail={"email": d.email}); db.commit()
         raise HTTPException(401, "Invalid credentials")
     _FAILS.pop(k, None)
+    if upgraded: u.password_hash = upgraded   # transparent bcrypt -> Argon2id upgrade
     audit(db, u, "login", "user", u.id); db.commit()
     return {"access_token": create_token(u.id), "token_type": "bearer"}
 

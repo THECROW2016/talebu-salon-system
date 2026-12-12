@@ -15,6 +15,6 @@ export default function Resource({ title, endpoint, cols, fields, edit = "put", 
       {fields.map(f => <Field key={f.k} f={f} value={form[f.k]} onChange={v => setForm({ ...form, [f.k]: v })} />)}
       <div className="flex gap-2"><Btn type="submit">{id ? "Update" : "Add"}</Btn>{id && <Btn type="button" variant="ghost" onClick={() => { setId(null); setForm({}); }}>Cancel</Btn>}</div></form>
       <div className="mt-2"><Msg m={m} /></div></Card>
-    <Card>{searchable && <div className="mb-3 max-w-xs"><Input placeholder="Search…" aria-label="Search" value={q} onChange={e => setQ(e.target.value)} /></div>}
+    <Card>{searchable && <div className="mb-3 max-w-xs"><Input placeholder="Search by name, phone or last 4 digits" aria-label="Search" value={q} onChange={e => setQ(e.target.value)} /></div>}
       <Table cols={all} rows={rows} onRow={edit ? r => { setId(r.id); setForm({ ...r }); } : undefined} /></Card></div>;
 }

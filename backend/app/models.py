@@ -5,6 +5,7 @@ from sqlalchemy import (ForeignKey, String, Numeric, DateTime, Integer, Boolean,
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import TypeDecorator
 from .db import Base
+from .crypto import EncryptedText
 
 def now(): return datetime.now(timezone.utc)
 
@@ -40,9 +41,12 @@ class Client(Base):
     __tablename__ = "clients"
     id: Mapped[int] = mapped_column(**PK)
     full_name: Mapped[str] = mapped_column(String(120), index=True)
-    phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
-    email: Mapped[str | None] = mapped_column(String(255))
-    notes: Mapped[str | None] = mapped_column(Text)
+    # personal data is AES-256-GCM encrypted at rest; phone is found through keyed blind indexes
+    phone: Mapped[str] = mapped_column(EncryptedText("clients.phone"))
+    phone_idx: Mapped[str | None] = mapped_column(String(64), unique=True, index=True)
+    phone_tail: Mapped[str | None] = mapped_column(String(64), index=True)
+    email: Mapped[str | None] = mapped_column(EncryptedText("clients.email"))
+    notes: Mapped[str | None] = mapped_column(EncryptedText("clients.notes"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
     wallet: Mapped["Wallet"] = relationship(back_populates="client", uselist=False)
 
@@ -75,12 +79,12 @@ class Staff(Base):
     __tablename__ = "staff"
     id: Mapped[int] = mapped_column(**PK)
     full_name: Mapped[str] = mapped_column(String(120))
-    phone: Mapped[str | None] = mapped_column(String(20))
+    phone: Mapped[str | None] = mapped_column(EncryptedText("staff.phone"))
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     commission_rate: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=0)  # percent
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     title: Mapped[str | None] = mapped_column(String(60), default="Stylist")
-    email: Mapped[str | None] = mapped_column(String(255))
+    email: Mapped[str | None] = mapped_column(EncryptedText("staff.email"))
     work_days: Mapped[list | None] = mapped_column(JSON, default=lambda: [1, 2, 3, 4, 5, 6])  # 0=Sun..6=Sat
     shift_start: Mapped[str | None] = mapped_column(String(5), default="08:00")
     shift_end: Mapped[str | None] = mapped_column(String(5), default="18:00")

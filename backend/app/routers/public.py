@@ -2,13 +2,15 @@ from datetime import timedelta
 from re import fullmatch
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+import re
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Appointment, Client, Service, Staff, now
 from ..availability import check_availability
+from ..crypto import phone_indexes
 
 router = APIRouter(prefix="/public", tags=["public booking"])
 
@@ -16,6 +18,11 @@ router = APIRouter(prefix="/public", tags=["public booking"])
 class BookingIn(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     phone: str = Field(pattern=r"^\+?\d{9,15}$")
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _tidy_phone(cls, v):
+        return re.sub(r"[\s\-().]", "", v) if isinstance(v, str) else v
     email: str | None = Field(default=None, max_length=255)
     staff_id: int
     service_ids: list[int] = Field(min_length=1, max_length=8)
@@ -81,9 +88,10 @@ def create_booking(d: BookingIn, request: Request, db: Session = Depends(get_db)
     if conflict:
         raise HTTPException(409, "That time is no longer available. Please choose another time.")
 
-    client = db.scalar(select(Client).where(Client.phone == d.phone))
+    idx, tail = phone_indexes(d.phone)
+    client = db.scalar(select(Client).where(Client.phone_idx == idx))
     if not client:
-        client = Client(full_name=d.full_name.strip(), phone=d.phone, email=d.email)
+        client = Client(full_name=d.full_name.strip(), phone=d.phone, email=d.email, phone_idx=idx, phone_tail=tail)
         db.add(client)
         db.flush()
 
