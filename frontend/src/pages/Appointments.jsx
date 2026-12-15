@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, err, kes } from "../api";
 import { useAuth } from "../auth";
 import { Card, Btn, Input, Msg, inp } from "../ui";
@@ -29,8 +29,10 @@ export default function Appointments() {
   const { can } = useAuth(), write = can("appointments.write");
   const [day, setDay] = useState(todayEAT()), [rows, setRows] = useState([]), [staff, setStaff] = useState([]), [svc, setSvc] = useState([]), [filter, setFilter] = useState("all"), [stylist, setStylist] = useState(""),
     [selId, setSelId] = useState(null), [modal, setModal] = useState(null), [m, setM] = useState(), [rs, setRs] = useState({ date: "", time: "", staff: "" });
-  const load = useCallback(() => api.get("/appointments", { params: { day: new Date(`${day}T00:00:00+03:00`).toISOString() } })
-    .then(r => setRows(r.data.map(a => ({ ...a, s: minOf(a.start_at), e: minOf(a.end_at) })))).catch(e => setM({ text: err(e) })), [day]);
+  const seq = useRef(0);   // only the newest request may update the screen, so a slow answer for another day can never overwrite it
+  const load = useCallback(() => { const mine = ++seq.current;
+    return api.get("/appointments", { params: { day: new Date(`${day}T00:00:00+03:00`).toISOString() } })
+      .then(r => { if (mine === seq.current) setRows(r.data.map(a => ({ ...a, s: minOf(a.start_at), e: minOf(a.end_at) }))); }).catch(e => mine === seq.current && setM({ text: err(e) })); }, [day]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get("/staff").then(r => setStaff(r.data.filter(s => s.is_active))).catch(() => {}); api.get("/services").then(r => setSvc(r.data)).catch(() => {}); }, []);
   const people = staff.length ? staff : [...new Map(rows.map(a => [a.staff_id, { id: a.staff_id, full_name: a.staff_name }])).values()];
@@ -39,7 +41,7 @@ export default function Appointments() {
   const sel = rows.find(a => a.id === selId), price = n => svc.find(s => s.name === n)?.price || 0;
   const live = rows.filter(a => a.status === "booked" || a.status === "completed"), cnt = k => rows.filter(a => a.status === k).length;
   useEffect(() => { if (sel) setRs({ date: day, time: hm(sel.s), staff: String(sel.staff_id) }); }, [selId]); // eslint-disable-line
-  const act = async fn => { try { await fn(); setM({ ok: 1, text: "Updated" }); await load(); } catch (x) { setM({ text: err(x) }); } };
+  const act = async fn => { try { const goTo = await fn(); setM({ ok: 1, text: "Updated" }); typeof goTo === "string" && goTo !== day ? setDay(goTo) : await load(); } catch (x) { setM({ text: err(x) }); } };
   const slot = (e, s) => { if (!write) return; const y = e.clientY - e.currentTarget.getBoundingClientRect().top, min = Math.round((H0 * 60 + y / HP * 60) / 30) * 30; setModal({ staff: String(s.id), min: Math.min(Math.max(min, H0 * 60), H1 * 60 - 30), date: day }); };
   const nowMin = day === todayEAT() ? minOf(new Date().toISOString()) : null;
   return <div className="space-y-4">
@@ -68,7 +70,7 @@ export default function Appointments() {
       {sel.status === "booked" && write && <><div className="flex flex-wrap gap-2"><Btn onClick={() => act(() => api.post(`/appointments/${sel.id}/status/completed`))}>Complete</Btn><Btn variant="ghost" onClick={() => act(() => api.post(`/appointments/${sel.id}/status/no_show`))}>No-show</Btn><Btn variant="ghost" onClick={() => act(() => api.post(`/appointments/${sel.id}/status/cancelled`))}>Cancel</Btn></div>
         <div className="flex flex-wrap items-end gap-2"><label className="text-sm">Date<Input type="date" value={rs.date} onChange={e => setRs({ ...rs, date: e.target.value })} /></label><label className="text-sm">Time<Input type="time" value={rs.time} onChange={e => setRs({ ...rs, time: e.target.value })} /></label>
           <label className="text-sm">Stylist<select className={inp} value={rs.staff} onChange={e => setRs({ ...rs, staff: e.target.value })}>{people.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label>
-          <Btn variant="ghost" onClick={() => act(async () => { await api.post(`/appointments/${sel.id}/reschedule`, { start_at: isoAt(rs.date, rs.time), staff_id: +rs.staff }); setDay(rs.date); })}>Reschedule</Btn></div></>}
+          <Btn variant="ghost" onClick={() => act(async () => { await api.post(`/appointments/${sel.id}/reschedule`, { start_at: isoAt(rs.date, rs.time), staff_id: +rs.staff }); return rs.date; })}>Reschedule</Btn></div></>}
       </div>}</Card>
-    {modal && <Booking staff={staff} svc={svc} init={modal} onClose={() => setModal(null)} onDone={d => { setModal(null); setDay(d); load(); setM({ ok: 1, text: "Appointment booked" }); }} />}</div>;
+    {modal && <Booking staff={staff} svc={svc} init={modal} onClose={() => setModal(null)} onDone={d => { setModal(null); setSelId(null); d === day ? load() : setDay(d); setM({ ok: 1, text: "Appointment booked" }); }} />}</div>;
 }

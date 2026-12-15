@@ -1,0 +1,6 @@
+-r requirements.txt
+httpx==0.28.1
+pip-audit
+# optional, for the browser and PostgreSQL test suites:
+# playwright
+# pgserver

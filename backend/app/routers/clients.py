@@ -1,7 +1,9 @@
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+import re
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Client, Wallet, WalletTxn, Appointment, Sale
@@ -16,6 +18,11 @@ class ClientIn(BaseModel):
     email: str | None = None
     notes: str | None = None
 
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _tidy_phone(cls, v):  # accept "0712 345 678", "+254-712-345-678", "(0712) 345678"
+        return re.sub(r"[\s\-().]", "", v) if isinstance(v, str) else v
+
 class WalletOp(BaseModel):
     kind: str = Field(pattern="^(deposit|deduct|refund)$")
     amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
@@ -26,7 +33,9 @@ class WalletOp(BaseModel):
 def create(d: ClientIn, db: Session = Depends(get_db), u=Depends(require("clients.write"))):
     if db.scalar(select(Client).where(Client.phone == d.phone)):
         raise HTTPException(409, "Phone already registered")
-    c = Client(**d.model_dump()); db.add(c); db.flush()
+    c = Client(**d.model_dump()); db.add(c)
+    try: db.flush()
+    except IntegrityError: db.rollback(); raise HTTPException(409, "Phone already registered")   # lost a race with another registration
     get_or_create_wallet(db, c.id)
     audit(db, u, "create", "client", c.id); db.commit()
     return c
@@ -43,7 +52,9 @@ def update(cid: int, d: ClientIn, db: Session = Depends(get_db), u=Depends(requi
     c = db.get(Client, cid)
     if not c: raise HTTPException(404)
     for k, v in d.model_dump().items(): setattr(c, k, v)
-    audit(db, u, "update", "client", cid); db.commit()
+    audit(db, u, "update", "client", cid)
+    try: db.commit()
+    except IntegrityError: db.rollback(); raise HTTPException(409, "Phone already registered")
     return c
 
 @router.get("/{cid}")

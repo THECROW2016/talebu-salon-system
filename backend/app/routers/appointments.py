@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import Appointment, Service, Client, Staff
 from ..deps import require, audit
-from ..availability import check_availability
+from ..availability import check_availability, ensure_free
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
 
@@ -21,11 +21,7 @@ class Reschedule(BaseModel):
     staff_id: int | None = None
 
 def _check_conflict(db, staff_id, start, end, exclude_id=None):
-    stmt = select(Appointment).where(Appointment.staff_id == staff_id,
-        Appointment.status.in_(("booked", "completed")), Appointment.start_at < end, Appointment.end_at > start)
-    if exclude_id: stmt = stmt.where(Appointment.id != exclude_id)
-    if db.scalar(stmt.with_for_update()):
-        raise HTTPException(409, "Staff member already booked in that time slot")
+    ensure_free(db, staff_id, start, end, exclude_id)
 
 @router.post("", status_code=201)
 def create(d: ApptIn, db: Session = Depends(get_db), u=Depends(require("appointments.write"))):

@@ -1,7 +1,9 @@
-import os; os.environ.update(DATABASE_URL="sqlite:////tmp/t.db", SECRET_KEY="x"*32, ADMIN_PASSWORD="Adm1nPassw0rd!")
+import os, base64; os.environ.update(PUBLIC_BOOKINGS_PER_HOUR="1000", DATABASE_URL=os.environ.get("SMOKE_DATABASE_URL","sqlite:////tmp/t.db"), ADMIN_PASSWORD="Adm1nPassw0rd!", SECRET_KEY="s"*64+"a1B2")
 import sys; sys.path.insert(0,".")
 if os.path.exists('/tmp/t.db'): os.remove('/tmp/t.db')
-from app.db import Base, engine; import app.models; Base.metadata.create_all(engine)
+from app.db import Base, engine; import app.models
+if engine.dialect.name!='sqlite': Base.metadata.drop_all(engine)   # SMOKE_DATABASE_URL=postgresql://... runs this suite on PostgreSQL
+Base.metadata.create_all(engine)
 exec(open('seed.py').read())
 from fastapi.testclient import TestClient; from app.main import app
 c=TestClient(app); H={}
@@ -89,4 +91,57 @@ naive=ok(c.post("/api/expenses",json={"category":"Other","amount":"50","incurred
 done_=ok(book(st,[sv],nxt(4,13))); c.post(f"/api/appointments/{done_['id']}/status/completed",headers=H)
 assert book(st,[sv],nxt(4,14)).status_code==409          # a completed appointment still occupies its slot
 print("NEW BACKEND CHECKS OK")
+
+from app.config import settings
+import re
+from sqlalchemy import text
+from app.db import engine as _engine
+class _Raw:   # direct database access that works on SQLite and PostgreSQL
+    def __init__(self): self.cn=_engine.connect()
+    def execute(self,sql,params=()):
+        k=iter(range(1,99)); self.res=self.cn.execute(text(re.sub(r"\?",lambda m:f":p{next(k)}",sql)),{f"p{i+1}":v for i,v in enumerate(params)}); return self
+    def fetchone(self): r=self.res.fetchone(); return tuple(r) if r else None
+    def commit(self): self.cn.commit()
+raw=_Raw()
+
+# ===================== everyday behaviour that must not regress =====================
+cw=ok(c.post("/api/clients",json={"full_name":"Wawira Kamau","phone":"+254 799 123-456","email":"wawira@example.com","notes":"Allergic to ammonia"},headers=H))
+assert cw["phone"]=="+254799123456" and cw["email"]=="wawira@example.com", cw       # spaces and dashes accepted, stored tidy
+assert c.post("/api/clients",json={"full_name":"Dup","phone":"254799123456"},headers=H).status_code in (201,409)
+assert c.post("/api/clients",json={"full_name":"Dup 2","phone":"+254799123456"},headers=H).status_code==409   # exact duplicate refused with a message, not a crash
+assert len(ok(c.get("/api/clients",params={"q":"wawira"},headers=H)))==1 and len(ok(c.get("/api/clients",params={"q":"799123"},headers=H)))>=1   # name and partial-number search
+print("EVERYDAY CHECKS OK")
+# ===================== launch-readiness checks =====================
+r=c.get("/health/ready"); assert r.status_code==200 and r.json()["status"]=="ready"
+# change own password
+ok(c.post("/api/users",json={"email":"cashier@example.com","full_name":"Cashier","password":"FirstPassword1","role_id":ok(c.get("/api/roles",headers=H))["roles"][2]["id"]},headers=H))
+ct=ok(c.post("/api/auth/login",json={"email":"cashier@example.com","password":"FirstPassword1"}))["access_token"]; CH={"Authorization":"Bearer "+ct}
+assert c.post("/api/auth/change-password",json={"current_password":"wrong-password","new_password":"SecondPassword2"},headers=CH).status_code==400
+assert c.post("/api/auth/change-password",json={"current_password":"FirstPassword1","new_password":"short"},headers=CH).status_code==422
+assert c.post("/api/auth/change-password",json={"current_password":"FirstPassword1","new_password":"FirstPassword1"},headers=CH).status_code==400
+ok(c.post("/api/auth/change-password",json={"current_password":"FirstPassword1","new_password":"SecondPassword2"},headers=CH))
+assert c.post("/api/auth/login",json={"email":"cashier@example.com","password":"FirstPassword1"}).status_code==401
+ok(c.post("/api/auth/login",json={"email":"cashier@example.com","password":"SecondPassword2"}))
+for i in range(5): c.post("/api/auth/change-password",json={"current_password":"bad%d"%i,"new_password":"ThirdPassword3"},headers=CH)
+assert c.post("/api/auth/change-password",json={"current_password":"SecondPassword2","new_password":"ThirdPassword3"},headers=CH).status_code==429   # guessing is locked out
+assert any(a["action"]=="password_changed" for a in ok(c.get("/api/audit-logs",headers=H)))
+# public booking limit
+from app.routers import public as _pub
+settings.PUBLIC_BOOKINGS_PER_HOUR=3; _pub._HITS.clear()
+codes=[c.post("/api/public/bookings",json={"full_name":"Spam Bot","phone":f"07220000{i:02d}","staff_id":st,"service_ids":[sv],"start_at":nxt(i,10)}).status_code for i in range(5)]
+assert codes[:3]==[201,201,201] and codes[3:]==[429,429], codes
+settings.PUBLIC_BOOKINGS_PER_HOUR=1000; _pub._HITS.clear()
+
+# ---- public page only offers bookable times
+dayx=nxt(2,0)[:10]
+sl=lambda staff,svc,d=dayx: c.get("/api/public/slots",params={"staff_id":staff,"date":d,"service_ids":",".join(map(str,svc))}).json()["slots"]
+fs=sl(nj["id"] if False else st,[sv]); assert fs and fs[0]>="08:00" and fs[-1]<="15:00", fs                      # Faith: 08-18 shift, 3h service -> last start 15:00
+br=ok(c.post("/api/staff",json={"full_name":"Short Shift","work_days":[1,2,3,4,5,6,0],"shift_start":"09:00","shift_end":"13:00","skills":[sv2]},headers=H))
+bs=sl(br["id"],[sv2]); assert bs[0]=="09:00" and bs[-1]=="12:00" and "08:30" not in bs and "12:30" not in bs, bs         # 45-min service in a 09-13 shift
+assert sl(br["id"],[sv])==[]                                                                                         # does not offer Braids
+assert sl(br["id"],[sv2],"2020-01-01")==[] and sl(999999,[sv2])==[]
+ok(c.post("/api/appointments",json={"client_id":cl,"staff_id":br["id"],"service_ids":[sv2],"start_at":dayx+"T10:00:00+03:00"},headers=H))
+after=sl(br["id"],[sv2]); assert after==["09:00","11:00","11:30","12:00"], after   # a 10:00-10:45 booking removes 09:30, 10:00 and 10:30 starts
+print("PUBLIC SLOTS OK")
+print("LAUNCH-READINESS CHECKS OK")
 print("ALL OK")

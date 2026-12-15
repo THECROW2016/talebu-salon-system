@@ -2,6 +2,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from fastapi import HTTPException
+from sqlalchemy import select, text
 
 TZ = ZoneInfo("Africa/Nairobi")
 OPEN_MIN, CLOSE_MIN = 8 * 60, 20 * 60  # salon opening hours 08:00 - 20:00
@@ -28,3 +29,15 @@ def check_availability(staff, start: datetime, end: datetime, services) -> None:
         miss = [x.name for x in services if x.id not in staff.skills]
         if miss:
             raise HTTPException(400, f"{staff.full_name} does not offer {miss[0]}")
+
+
+def ensure_free(db, staff_id: int, start: datetime, end: datetime, exclude_id: int | None = None, message: str = "Staff member already booked in that time slot") -> None:
+    """Raise 409 if the stylist is taken. On PostgreSQL a per-stylist lock (held until commit) makes the check-then-insert atomic,
+    so two people booking the same slot at the same instant cannot both succeed."""
+    from .models import Appointment
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(7001, :id)"), {"id": staff_id})
+    q = select(Appointment.id).where(Appointment.staff_id == staff_id, Appointment.status.in_(("booked", "completed")),
+                                     Appointment.start_at < end, Appointment.end_at > start)
+    if exclude_id: q = q.where(Appointment.id != exclude_id)
+    if db.scalar(q.limit(1)): raise HTTPException(409, message)

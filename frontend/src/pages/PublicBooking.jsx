@@ -18,11 +18,22 @@ export default function PublicBooking() {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState(null);
-  const [form, setForm] = useState({ full_name: "", phone: "", email: "", staff_id: "", service_ids: [], date: nairobiDate(new Date(Date.now() + 86400000)), time: "09:00" });
+  const [form, setForm] = useState({ full_name: "", phone: "", email: "", staff_id: "", service_ids: [], date: nairobiDate(new Date(Date.now() + 86400000)), time: "" });
+  const [slots, setSlots] = useState(null);   // null = not asked yet, [] = nothing free
 
   useEffect(() => {
     api.get("/public/catalog").then(r => setCatalog(r.data)).catch(e => setError(err(e))).finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {   // only offer times that can really be booked for this stylist, day and set of services
+    if (!form.staff_id || !form.date || !form.service_ids.length) { setSlots(null); return; }
+    let off = false; setSlots(null);
+    api.get("/public/slots", { params: { staff_id: form.staff_id, date: form.date, service_ids: form.service_ids.join(",") } })
+      .then(r => { if (off) return; setSlots(r.data.slots); setForm(f => ({ ...f, time: r.data.slots.includes(f.time) ? f.time : (r.data.slots[0] || "") })); })
+      .catch(() => !off && setSlots([]));
+    return () => { off = true; };
+  }, [form.staff_id, form.date, form.service_ids.join(",")]); // eslint-disable-line
+  useEffect(() => { if (error) document.getElementById("booking-error")?.scrollIntoView({ behavior: "smooth", block: "center" }); }, [error]);
 
   const selected = useMemo(() => catalog.services.filter(s => form.service_ids.includes(s.id)), [catalog.services, form.service_ids]);
   const duration = selected.reduce((sum, s) => sum + s.duration_min, 0);
@@ -81,7 +92,7 @@ export default function PublicBooking() {
           <div><p className="text-xs font-semibold uppercase tracking-[.2em] text-rose-500">Online booking</p><h2 className="mt-1 text-2xl font-semibold">Make it yours</h2></div>
           <CalendarDays className="text-rose-400" size={25} />
         </div>
-        {error && <p role="alert" className="mb-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
+        {error && <p id="booking-error" role="alert" className="mb-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
         {loading ? <p className="py-10 text-center text-sm text-stone-500">Loading available services…</p> : <>
           <fieldset>
             <legend className="mb-3 text-sm font-semibold">1. Choose your services</legend>
@@ -100,16 +111,18 @@ export default function PublicBooking() {
           <div className="mt-7 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium">2. Stylist<select required className={inputClass} value={form.staff_id} onChange={e => update("staff_id", e.target.value)}><option value="">Choose a stylist</option>{catalog.staff.map(s => <option value={s.id} key={s.id}>{s.full_name}</option>)}</select></label>
             <label className="text-sm font-medium">3. Date<input required type="date" min={nairobiDate()} className={inputClass} value={form.date} onChange={e => update("date", e.target.value)} /></label>
-            <label className="text-sm font-medium sm:col-span-2">4. Start time (EAT)<select required className={inputClass} value={form.time} onChange={e => update("time", e.target.value)}>{times.map(t => <option value={t} key={t}>{new Date(`2000-01-01T${t}:00`).toLocaleTimeString("en-KE", { hour: "numeric", minute: "2-digit" })}</option>)}</select></label>
+            <label className="text-sm font-medium sm:col-span-2">4. Start time (EAT)<select required className={inputClass} value={form.time} onChange={e => update("time", e.target.value)}>{slots === null && <option value="">{form.staff_id && form.service_ids.length ? "Checking availability…" : "Choose services and a stylist first"}</option>}
+              {slots && !slots.length && <option value="">No free times - try another day or stylist</option>}
+              {(slots || []).map(t => <option value={t} key={t}>{new Date(`2000-01-01T${t}:00`).toLocaleTimeString("en-KE", { hour: "numeric", minute: "2-digit" })}</option>)}</select></label>
           </div>
 
           <div className="mt-7 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium">Your name<input required minLength={2} maxLength={120} autoComplete="name" className={inputClass} placeholder="Full name" value={form.full_name} onChange={e => update("full_name", e.target.value)} /></label>
-            <label className="text-sm font-medium">Phone number<input required type="tel" autoComplete="tel" pattern="\+?[0-9]{9,15}" title="Use 9 to 15 digits, optionally starting with +" className={inputClass} placeholder="0712 345 678" value={form.phone} onChange={e => update("phone", e.target.value.replace(/[\s()-]/g, ""))} /></label>
+            <label className="text-sm font-medium">Phone number<input required type="tel" autoComplete="tel" pattern="[+0-9 ()\-]{9,20}" title="Enter your phone number, for example 0712 345 678" className={inputClass} placeholder="0712 345 678" value={form.phone} onChange={e => update("phone", e.target.value.replace(/[\s()-]/g, ""))} /></label>
             <label className="text-sm font-medium sm:col-span-2">Email <span className="font-normal text-stone-400">(optional)</span><input type="email" autoComplete="email" className={inputClass} placeholder="you@example.com" value={form.email} onChange={e => update("email", e.target.value)} /></label>
           </div>
           {!!selected.length && <div className="mt-6 flex items-center justify-between rounded-2xl bg-[#faf7f5] px-4 py-3 text-sm"><span className="text-stone-500">{selected.length} service{selected.length === 1 ? "" : "s"} · {duration} min</span><strong>{kes(total)}</strong></div>}
-          <button type="submit" disabled={saving || loading || !selected.length || !catalog.staff.length} className="mt-5 w-full rounded-xl bg-stone-900 px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Confirming your appointment…" : "Confirm appointment"}</button>
+          <button type="submit" disabled={saving || loading || !selected.length || !catalog.staff.length || !form.time} className="mt-5 w-full rounded-xl bg-stone-900 px-5 py-3.5 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50">{saving ? "Confirming your appointment…" : "Confirm appointment"}</button>
           <p className="mt-3 text-center text-xs text-stone-400">Your details are used only to manage your salon booking.</p>
         </>}
       </form>
